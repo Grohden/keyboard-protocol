@@ -177,6 +177,13 @@ test("0x1001 voltage maps onto the Logitech percentage curve", () => {
   assert.equal(discharging?.status, "discharging");
   assert.equal(discharging?.percent, 7);
   assert.equal(decodeLogitechBatteryVoltage(Uint8Array.from([0x00, 0x00, 0x00])), null);
+  // Charge status occupies bits 0-2: 1 is full, 3 is undefined.
+  assert.equal(decodeLogitechBatteryVoltage(Uint8Array.from([0x0e, 0xe3, 0x81]))?.status, "full");
+  assert.equal(decodeLogitechBatteryVoltage(Uint8Array.from([0x0e, 0xe3, 0x83]))?.status, null);
+  // Bit 5 is the firmware's critical marker and wins over the voltage estimate.
+  const critical = decodeLogitechBatteryVoltage(Uint8Array.from([0x0e, 0xe3, 0x20]));
+  assert.equal(critical?.level, "critical");
+  assert.equal(critical?.percent, 50);
 });
 
 test("the keyboard catalog carries no duplicate product ids and marks nothing verified", () => {

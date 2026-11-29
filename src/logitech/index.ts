@@ -342,12 +342,18 @@ export function decodeLogitechBatteryVoltage(params: Uint8Array): LogitechBatter
   if (voltageMv === 0) return null;
   const flags = params[2] ?? 0;
   const percent = estimateLogitechBatteryPercent(voltageMv);
-  const charging = (flags & 0x80) !== 0;
-  const status: LogitechBattery["status"] = charging
-    ? ((flags & 0x03) === 0x03 ? "full" : "charging")
-    : "discharging";
+  // Bit 7 is external power; bits 0-2 are the charge status (0 charging,
+  // 1 full, 2 not charging, 3-7 undefined). Bit 5 is the firmware's critical
+  // marker, which overrides the level estimated from voltage.
+  const status: LogitechBattery["status"] = (flags & 0x80) === 0
+    ? "discharging"
+    : (flags & 0x07) === 0x01
+      ? "full"
+      : (flags & 0x07) === 0x00
+        ? ((flags & 0x10) !== 0 ? "charging-slow" : "charging")
+        : null;
   const level: LogitechBattery["level"] =
-    percent >= 90 ? "full" : percent >= 50 ? "good" : percent >= 20 ? "low" : "critical";
+    (flags & 0x20) !== 0 ? "critical" : percent >= 90 ? "full" : percent >= 50 ? "good" : percent >= 20 ? "low" : "critical";
   return { percent, level, status, voltageMv };
 }
 
