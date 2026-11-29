@@ -26,6 +26,7 @@ export const LOGITECH_FEATURE = {
   featureSet: 0x0001,
   deviceInformation: 0x0003,
   deviceName: 0x0005,
+  batteryVoltage: 0x1001,
   unifiedBattery: 0x1004,
   reprogControls: 0x1b04,
   analogKeys: 0x1b08,
@@ -264,6 +265,8 @@ export interface LogitechBattery {
   percent: number | null;
   level: "critical" | "low" | "good" | "full" | null;
   status: "discharging" | "charging" | "charging-nearly-full" | "full" | "charging-slow" | "invalid" | "thermal-error" | "charging-error" | null;
+  /** Measured pack voltage, when the device reports `0x1001` instead of `0x1004`. */
+  voltageMv?: number;
 }
 
 const BATTERY_LEVELS: Readonly<Record<number, NonNullable<LogitechBattery["level"]>>> = {
@@ -290,6 +293,62 @@ export function decodeLogitechBattery(params: Uint8Array, hasGauge: boolean): Lo
     level: BATTERY_LEVELS[params[1] ?? 0] ?? null,
     status: BATTERY_STATUSES[params[2] ?? 0] ?? null,
   };
+}
+
+/**
+ * Logitech's voltage-to-percentage curve for `0x1001` battery-voltage devices,
+ * matching the table Solaar uses for the same feature.
+ */
+const BATTERY_VOLTAGE_CURVE: readonly (readonly [number, number])[] = [
+  [4186, 100],
+  [4067, 90],
+  [3989, 80],
+  [3922, 70],
+  [3859, 60],
+  [3811, 50],
+  [3778, 40],
+  [3751, 30],
+  [3717, 20],
+  [3671, 10],
+  [3646, 5],
+  [3579, 2],
+  [3500, 0],
+];
+
+/** Estimate a charge percentage from a measured pack voltage in millivolts. */
+export function estimateLogitechBatteryPercent(voltageMv: number): number {
+  if (!Number.isFinite(voltageMv)) return 0;
+  const highest = BATTERY_VOLTAGE_CURVE[0];
+  const lowest = BATTERY_VOLTAGE_CURVE[BATTERY_VOLTAGE_CURVE.length - 1];
+  if (!highest || !lowest) return 0;
+  if (voltageMv >= highest[0]) return highest[1];
+  if (voltageMv <= lowest[0]) return lowest[1];
+  for (let index = 0; index < BATTERY_VOLTAGE_CURVE.length - 1; index += 1) {
+    const high = BATTERY_VOLTAGE_CURVE[index];
+    const low = BATTERY_VOLTAGE_CURVE[index + 1];
+    if (!high || !low) continue;
+    if (voltageMv <= high[0] && voltageMv >= low[0]) {
+      const percent = low[1] + ((high[1] - low[1]) * (voltageMv - low[0])) / (high[0] - low[0]);
+      return Math.round(percent);
+    }
+  }
+  return 0;
+}
+
+/** `0x1001` battery-voltage `getBatteryVoltage` reply: BE16 millivolts plus flag bits. */
+export function decodeLogitechBatteryVoltage(params: Uint8Array): LogitechBattery | null {
+  if (params.length < 3) return null;
+  const voltageMv = ((params[0] ?? 0) << 8) | (params[1] ?? 0);
+  if (voltageMv === 0) return null;
+  const flags = params[2] ?? 0;
+  const percent = estimateLogitechBatteryPercent(voltageMv);
+  const charging = (flags & 0x80) !== 0;
+  const status: LogitechBattery["status"] = charging
+    ? ((flags & 0x03) === 0x03 ? "full" : "charging")
+    : "discharging";
+  const level: LogitechBattery["level"] =
+    percent >= 90 ? "full" : percent >= 50 ? "good" : percent >= 20 ? "low" : "critical";
+  return { percent, level, status, voltageMv };
 }
 
 /** Extended report-rate bit mask in reply byte 1, bits 0..6. */
