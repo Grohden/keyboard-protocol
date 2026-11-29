@@ -413,3 +413,17 @@ test("a Logitech mouse product id is rejected", () => {
   const device = { ...new FakeLogitechKeyboard(), productId: 0xc094 };
   assert.equal(LogitechKeyboardHidClient.isSupported(device as unknown as HIDDevice), false);
 });
+
+test("a G915 receiver slot resolves to the catalogued G915 model ids", async () => {
+  const device = new FakeLogitechKeyboard();
+  device.productId = 0xc541;
+  device.productName = "USB Receiver";
+  device.deviceIndex = 1;
+  device.modelIds = [0xb354, 0x407c, 0xc33e];
+  const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
+  const status = await client.readStatus();
+  assert.equal(status.name, "G915");
+  assert.equal(status.logitech?.productId, 0xb354);
+  assert.deepEqual(status.logitech?.modelIds, [0xb354, 0x407c, 0xc33e]);
+  await client.close();
+});
