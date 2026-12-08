@@ -1122,7 +1122,7 @@ const WOOTING_60_MATRIX_TO_KEY: Readonly<Record<string, string>> = {
   "4:7": "n", "4:8": "m", "4:9": "comma", "4:10": "period",
   "4:11": "slash", "4:13": "rshift",
   "5:0": "lctrl", "5:1": "lwin", "5:2": "lalt", "5:6": "space",
-  "5:10": "ralt", "5:11": "rctrl", "5:12": "menu", "5:13": "rctrl",
+  "5:10": "ralt", "5:11": "rwin", "5:12": "menu", "5:13": "rctrl",
   "5:14": "fn1",
 };
 

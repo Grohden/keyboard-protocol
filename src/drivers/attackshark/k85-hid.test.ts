@@ -272,3 +272,17 @@ test("unknown magnetism columns and out-of-range lighting are rejected before an
   await assert.rejects(client.writeLighting({ ...lighting, rgb: { r: 0, g: 0, b: 1.5 } }), /blue must be 0-255/);
   assert.equal(fake.sent.filter((frame, index) => index >= before && (frame[0] === 0x65 || frame[0] === 0x07)).length, 0);
 });
+
+test("shared brightness and effect controls change one field and keep the rest", async () => {
+  const fake = new FakeK85();
+  const client = new AttackSharkK85KeyboardHidClient(fake.hid);
+  const status = await client.readStatus();
+  assert.deepEqual(status.brightness, { value: 4, min: 0, max: 4 });
+  assert.equal(status.lightingEffect, "1");
+  assert.deepEqual(status.lightingEffects?.find((effect) => effect.id === "8"), { id: "8", label: "Press Action" });
+  assert.equal(await client.setBrightness(2), 2);
+  await client.setLightingEffect("5");
+  assert.deepEqual(fake.lighting, [0x87, 5, 5, 2, 0x08, 0xfa, 0xff, 0xfa]);
+  await assert.rejects(client.setLightingEffect("99"), /Unknown Attack Shark K85 lighting effect/);
+  await assert.rejects(client.setBrightness(5), /brightness must be 0-4/);
+});

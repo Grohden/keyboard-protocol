@@ -399,6 +399,8 @@ test("wootingMatrixKeyId maps firmware matrix to 60% keys", () => {
   assert.equal(wootingMatrixKeyId(3, 1), "a");
   assert.equal(wootingMatrixKeyId(3, 3), "d");
   assert.equal(wootingMatrixKeyId(1, 0), "esc");
+  assert.equal(wootingMatrixKeyId(5, 11), "rwin");
+  assert.equal(wootingMatrixKeyId(5, 13), "rctrl");
   assert.equal(wootingMatrixKeyId(4, 2), "z");
   // Function row / gaps have no 60% key — null, never a guess.
   assert.equal(wootingMatrixKeyId(0, 2), null);

@@ -1,14 +1,16 @@
-import type { KeyboardStatus } from "../keyboard-types.ts";
+import type { KeyboardLightingEffect, KeyboardStatus } from "../keyboard-types.ts";
 import {
   ATTACK_SHARK_K85_DEVICE_ID,
   ATTACK_SHARK_K85_PRODUCT_ID,
   ATTACK_SHARK_VENDOR_ID,
   ATTACK_SHARK_YC_CONFIG_USAGE,
   ATTACK_SHARK_YC_CONFIG_USAGE_PAGE,
+  YC500_BRIGHTNESS_MAX,
   YC500_CALIBRATION_PAGE_COUNT,
   YC500_FEATURE_REPORT_ID,
   YC500_KEYMAP_PAGE_COUNT,
   YC500_KEYMAP_SLOT_COUNT,
+  YC500_LIGHT_EFFECTS,
   YC500_MACRO_CHUNK_SIZE,
   YC500_MACRO_PAGE_COUNT,
   YC500_MAGNETISM_PAGE_COUNT,
@@ -59,6 +61,11 @@ import {
 function formatUsbVersion(version: number): string {
   return `${version >> 8}.${(version & 0xff).toString().padStart(2, "0")}`;
 }
+
+const K85_LIGHTING_EFFECTS: readonly KeyboardLightingEffect[] = Object.entries(YC500_LIGHT_EFFECTS).map(([id, name]) => ({
+  id,
+  label: name.replace(/^Light/, "").replace(/([a-z])([A-Z0-9])/g, "$1 $2"),
+}));
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -125,6 +132,7 @@ export class AttackSharkK85KeyboardHidClient {
     }
     const version = yc500DecodeVersion(await this.transfer(yc500BuildGetVersion()));
     const profile = yc500ProfileSlot(yc500DecodeProfile(await this.transfer(yc500BuildGetProfile())));
+    const lighting = yc500DecodeLighting(await this.transfer(yc500BuildGetLighting()).catch(() => new Uint8Array()));
     this.identityVerified = true;
     return {
       brand: "Attack Shark",
@@ -139,6 +147,9 @@ export class AttackSharkK85KeyboardHidClient {
       activeProfile: profile,
       profileCount: null,
       profileNames: [],
+      brightness: lighting ? { value: lighting.brightness, min: 0, max: YC500_BRIGHTNESS_MAX } : null,
+      lightingEffects: lighting ? K85_LIGHTING_EFFECTS : [],
+      lightingEffect: lighting ? String(lighting.effect) : null,
     };
   }
 
@@ -277,23 +288,49 @@ export class AttackSharkK85KeyboardHidClient {
     return this.serialized(async () => {
       await this.ensureIdentity();
       await this.open();
-      const before = yc500DecodeLighting(await this.transfer(yc500BuildGetLighting()));
-      if (!before) throw new Error("The Attack Shark K85 did not report its lighting before the write.");
-      await this.device.sendFeatureReport(YC500_FEATURE_REPORT_ID, yc500BuildLightingWrite(lighting));
-      // The firmware keeps reporting the previous lighting for up to about a
-      // second after a write, so retry before calling the write unconfirmed.
-      for (let attempt = 0; attempt < 16; attempt += 1) {
-        if (attempt > 0) await delay(200);
-        const after = yc500DecodeLighting(await this.transfer(yc500BuildGetLighting()));
-        if (!after) continue;
-        if (after.effect === lighting.effect && after.brightness === lighting.brightness && after.speed === lighting.speed
-          && after.option === lighting.option && after.dazzle === lighting.dazzle
-          && after.rgb.r === lighting.rgb.r && after.rgb.g === lighting.rgb.g && after.rgb.b === lighting.rgb.b) {
-          return after;
-        }
-      }
-      throw new Error("The Attack Shark K85 did not confirm the lighting write.");
+      await this.readLightingForWrite();
+      return this.writeLightingInternal(lighting);
     });
+  }
+
+  async setBrightness(value: number): Promise<number> {
+    return (await this.updateLighting((current) => ({ ...current, brightness: value }))).brightness;
+  }
+
+  async setLightingEffect(id: string): Promise<void> {
+    if (!K85_LIGHTING_EFFECTS.some((effect) => effect.id === id)) throw new RangeError(`Unknown Attack Shark K85 lighting effect "${id}".`);
+    await this.updateLighting((current) => ({ ...current, effect: Number(id) }));
+  }
+
+  private updateLighting(change: (current: Yc500Lighting) => Yc500Lighting): Promise<Yc500Lighting> {
+    return this.serialized(async () => {
+      await this.ensureIdentity();
+      await this.open();
+      return this.writeLightingInternal(change(await this.readLightingForWrite()));
+    });
+  }
+
+  private async readLightingForWrite(): Promise<Yc500Lighting> {
+    const before = yc500DecodeLighting(await this.transfer(yc500BuildGetLighting()));
+    if (!before) throw new Error("The Attack Shark K85 did not report its lighting before the write.");
+    return before;
+  }
+
+  private async writeLightingInternal(lighting: Yc500Lighting): Promise<Yc500Lighting> {
+    await this.device.sendFeatureReport(YC500_FEATURE_REPORT_ID, yc500BuildLightingWrite(lighting));
+    // The firmware keeps reporting the previous lighting for up to about a
+    // second after a write, so retry before calling the write unconfirmed.
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      if (attempt > 0) await delay(200);
+      const after = yc500DecodeLighting(await this.transfer(yc500BuildGetLighting()));
+      if (!after) continue;
+      if (after.effect === lighting.effect && after.brightness === lighting.brightness && after.speed === lighting.speed
+        && after.option === lighting.option && after.dazzle === lighting.dazzle
+        && after.rgb.r === lighting.rgb.r && after.rgb.g === lighting.rgb.g && after.rgb.b === lighting.rgb.b) {
+        return after;
+      }
+    }
+    throw new Error("The Attack Shark K85 did not confirm the lighting write.");
   }
 
   /** Write all 128 values of one magnetism column, committing only the last page. */
