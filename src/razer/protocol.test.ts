@@ -3,6 +3,8 @@ import test from "node:test";
 
 import {
   RAZER_KEYBOARD_PRODUCT_IDS,
+  RAZER_LIGHTING_EFFECTS,
+  razerLightingEffects,
   RAZER_CUSTOM_MATRIX_SUPPORT,
   RAZER_GAME_MODE_LED_SUPPORT,
   RAZER_KEYBOARD_PRODUCTS,
@@ -147,4 +149,11 @@ test("the keyboard catalog carries no duplicate product ids and marks nothing ve
     assert.equal(product.verified, false);
     assert.ok(product.name.length > 0);
   }
+});
+
+test("the Ornata V3 X models offer only the effects their firmware accepts", () => {
+  for (const productId of [0x0294, 0x02a2]) {
+    assert.deepEqual(razerLightingEffects(productId).map(({ id }) => id), ["off", "spectrum", "breathing", "static"]);
+  }
+  assert.equal(razerLightingEffects(0x028f).length, RAZER_LIGHTING_EFFECTS.length);
 });

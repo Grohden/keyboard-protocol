@@ -338,6 +338,15 @@ export const RAZER_LIGHTING_EFFECTS: readonly { id: string; label: string; effec
   { id: "reactive", label: "Reactive white", effect: { kind: "reactive", speed: 1, red: 255, green: 255, blue: 255 } },
 ];
 
+const RAZER_BASIC_EFFECT_PRODUCT_IDS: ReadonlySet<number> = new Set([0x0294, 0x02a2]);
+const RAZER_BASIC_EFFECT_IDS: ReadonlySet<string> = new Set(["off", "spectrum", "breathing", "static"]);
+
+export function razerLightingEffects(productId: number): readonly { id: string; label: string; effect: RazerMatrixEffect }[] {
+  return RAZER_BASIC_EFFECT_PRODUCT_IDS.has(productId)
+    ? RAZER_LIGHTING_EFFECTS.filter((entry) => RAZER_BASIC_EFFECT_IDS.has(entry.id))
+    : RAZER_LIGHTING_EFFECTS;
+}
+
 export type RazerMatrixEffect =
   | { kind: "off" }
   | { kind: "static"; red: number; green: number; blue: number }

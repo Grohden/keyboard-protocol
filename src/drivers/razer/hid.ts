@@ -1,7 +1,7 @@
 import type { KeyboardStatus } from "../keyboard-types.ts";
 import {
   RAZER_KEYBOARD_PRODUCTS,
-  RAZER_LIGHTING_EFFECTS,
+  razerLightingEffects,
   RAZER_POLLING_RATE_EXTENDED,
   RAZER_POLLING_RATE_STANDARD,
   RAZER_CUSTOM_MATRIX_SUPPORT,
@@ -299,7 +299,7 @@ export class RazerKeyboardHidClient {
   }
 
   async setLightingEffect(id: string): Promise<void> {
-    const preset = RAZER_LIGHTING_EFFECTS.find((entry) => entry.id === id);
+    const preset = razerLightingEffects(this.device.productId).find((entry) => entry.id === id);
     if (!preset) throw new RangeError(`Unknown Razer lighting effect "${id}".`);
     await this.setMatrixEffect(preset.effect);
   }
@@ -462,7 +462,7 @@ export class RazerKeyboardHidClient {
           ? [...(polling.style === "extended" ? RAZER_POLLING_RATE_EXTENDED : RAZER_POLLING_RATE_STANDARD).keys()].sort((a, b) => a - b)
           : [],
         brightness: razer.brightness === null ? null : { value: razer.brightness, min: 0, max: 255 },
-        lightingEffects: RAZER_LIGHTING_EFFECTS.map(({ id, label }) => ({ id, label })),
+        lightingEffects: razerLightingEffects(this.device.productId).map(({ id, label }) => ({ id, label })),
         lightingEffect: null,
       };
     });
