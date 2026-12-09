@@ -43,6 +43,10 @@ import {
 
 const FIRMWARE_TIMEOUT_MS = 800;
 const COMMAND_GAP_MS = 13;
+// Reading a feature reply at once returned a zeroed first 64-byte block in ~6% of reads on 0x1628; 5 ms gave 0 of 720.
+const FEATURE_REPLY_DELAY_MS = 10;
+// File open erases the slot; on 0x1628 writes sent in the first ~105 ms were dropped (chunks 0-6 stayed 0xFF).
+const PROFILE_ERASE_DELAY_MS = 1000;
 const PROFILE_CHUNKS = STEELSERIES_PROFILE_LENGTH / STEELSERIES_PROFILE_CHUNK_LENGTH;
 const FEATURE_REPORT_ID = 0;
 const OUTPUT_REPORT_ID = 0;
@@ -133,6 +137,7 @@ export class SteelSeriesKeyboardHidClient {
   private async featureExchange(payload: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
     await this.open();
     await this.device.sendFeatureReport(FEATURE_REPORT_ID, payload);
+    await SteelSeriesKeyboardHidClient.delay(FEATURE_REPLY_DELAY_MS);
     const reply = await this.device.receiveFeatureReport(FEATURE_REPORT_ID);
     const data = new Uint8Array(reply.buffer, reply.byteOffset, reply.byteLength);
     if (data.length < STEELSERIES_FEATURE_DATA_LENGTH) throw new Error("The SteelSeries keyboard returned a short feature reply.");
@@ -170,7 +175,9 @@ export class SteelSeriesKeyboardHidClient {
       const offset = index * STEELSERIES_PROFILE_CHUNK_LENGTH;
       const request = encodeSteelseriesProfileRead(fsId, STEELSERIES_PROFILE_CHUNK_LENGTH, offset);
       const reply = await this.featureExchange(request);
-      chunks.push(reply.slice(3, 3 + STEELSERIES_PROFILE_CHUNK_LENGTH));
+      // Reply is `83 xx` then data (Chrome WebHID, 0x1628 FW 1.19.7); skip a leading report-id 0 if a transport keeps it.
+      const start = reply[0] === 0x00 && reply[1] === 0x83 ? 3 : 2;
+      chunks.push(reply.slice(start, start + STEELSERIES_PROFILE_CHUNK_LENGTH));
       if (index + 1 < PROFILE_CHUNKS) await SteelSeriesKeyboardHidClient.delay(COMMAND_GAP_MS);
     }
     const blob = new Uint8Array(STEELSERIES_PROFILE_LENGTH);
@@ -202,7 +209,7 @@ export class SteelSeriesKeyboardHidClient {
     await this.open();
     const fsId = STEELSERIES_FIRST_PROFILE_FS + slot;
     await this.device.sendReport(OUTPUT_REPORT_ID, encodeSteelseriesFileOpen(fsId));
-    await SteelSeriesKeyboardHidClient.delay(COMMAND_GAP_MS);
+    await SteelSeriesKeyboardHidClient.delay(PROFILE_ERASE_DELAY_MS);
     for (let offset = 0; offset < blob.length; offset += STEELSERIES_PROFILE_CHUNK_LENGTH) {
       const data = blob.slice(offset, offset + STEELSERIES_PROFILE_CHUNK_LENGTH);
       await this.device.sendFeatureReport(FEATURE_REPORT_ID, encodeSteelseriesProfileWrite(fsId, offset, data));

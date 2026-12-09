@@ -33,9 +33,28 @@ still need a hardware test through OpenMouse.
   arrays and five-byte on-board Rapid Tap slots (10 entries). Profile schema
   8 includes those slots, while schema 6/7 do not
   (`apex_pro_tkl_2022.lisp` lines 142-155, 230-243).
-- That external report is evidence, not a test performed by this package. No
-  SteelSeries keyboard has been exercised through this package; the tests use a
-  fake HID device and a synthetic sealed profile.
+- That external report is evidence, not a test performed by this package.
+- Profile read on a real `0x1628` (firmware 1.19.7, Chrome WebHID on Windows):
+  all 25 chunks of slot 0 read, the STM32 CRC at 12320 matched and schema read
+  as 8. Replies carry a two-byte header; the earlier three-byte assumption
+  broke the CRC check. Reading a feature reply immediately after the request
+  zeroed its first 64 bytes in 23 of 360 reads; waiting 5-10 ms gave 0 of 720,
+  so the driver waits 10 ms.
+- Live writes on the same board, checked by eye or by key feel: an 86-key
+  direct-lighting frame (`40`) and its release (`41`); a GameSense OLED image
+  (`1f 81`, row-major MSB-first, not mirrored) and its release (`1f 82`);
+  primary actuation (`38 61 44 00`) 1.3 mm to 4.0 mm and back. The stored
+  profile stayed unchanged during the live actuation change.
+- Profile write on the same board: file open `02 01 80` erases the slot. With
+  a 13 ms gap before the first `03 01` chunk, chunks 0-6 (the first ~105 ms)
+  were dropped and stayed `0xFF` while chunks 7-24 were stored byte-exact, so
+  `saveProfile()` failed its read-back and left slot 0 broken. Writing the
+  same 25 chunks 2 s after file open, then `B1 00`, restored the slot
+  byte-for-byte with a valid CRC. The driver now waits 1 s after file open;
+  with it, `saveProfile()` rewrote the unchanged slot 0 in 2.2 s, its read-back
+  matched, and a fresh read was byte-identical to the original. Second-layer
+  actuation, release mode, sensitivity, Rapid Tap and the on-board OLED bitmap
+  were not exercised.
 - [SteelSeries GameSense's image specification](https://github.com/SteelSeries/gamesense-sdk)
   defines 128×40 monochrome images as row-major, MSB-first pixels. The
   community [steelclock-go direct-display implementation](https://github.com/pozitronik/steelclock-go)
@@ -53,7 +72,9 @@ therefore pass 644 data bytes to `sendFeatureReport(0, …)` and 64 data bytes t
 Firmware is polled with output `90 00`; the reply is `90 00 <ASCII version>`.
 A profile is read in 25 chunks of 500 bytes: feature
 `83 01 <fs-id> <size LE16> <offset LE32>`, answered by a feature read whose data
-starts behind a three-byte header. File id `0x80 + slot` addresses slots 0..4.
+starts behind a two-byte `83 xx` header (`xx` was `00` on chunks 0-23 and
+`ff` on the last; its meaning is not established). A transport that keeps the
+leading report-id `00` adds one more byte; the driver skips it. File id `0x80 + slot` addresses slots 0..4.
 
 ## Implemented
 
@@ -95,9 +116,8 @@ Direct OLED images (`1f 81`) are temporary and never saved.
 
 ## Not implemented
 
-- Hardware verification of the profile write. The CRC and chunk framing are
-  vendor-derived; the read-back comparison is implemented but no physical
-  board has run it through this package.
+- `saveProfile()` with changed values. It was hardware-checked only by
+  rewriting an unchanged profile (see Evidence).
 - Hardware verification of new `38 67`, second-layer `38 61 02`, OLED
   `38 83 00` and GameSense `1f 81`/`1f 82` writes. The frame shapes are GG
   description-derived, while the capture only observes `38 67`.
