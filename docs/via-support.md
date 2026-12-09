@@ -12,6 +12,11 @@ Exercised through the OpenMouse UI on one board:
 | --- | --- | --- | --- |
 | Anvil Native | `7470:0002` | 11 | identity, layout from its VIA definition, keymap read and write, RGB-matrix controls (brightness, effect, speed, colour), macro write and playback |
 
+A Keychron K3 Max RGB (`3434:d030`, VIA protocol 12) was additionally observed
+through Keychron Launcher with read-only triggers — identity, keymap-buffer and
+macro reads, and rgb_matrix custom-menu reads; writes were traced in Launcher's
+bundle but not exercised. See [keychron-k3-max-support.md](keychron-k3-max-support.md).
+
 Everything else is implemented from the protocol and covered by tests against a
 fake board only. Other boards, and VIA protocols other than 11, are unverified.
 

@@ -92,4 +92,5 @@ keymap. A remap persists in the board's memory.
 - `settingsReady` stays false, so hosts do not show a keyboard settings surface
   until a board has verified the writes.
 - Non-HE Keychron keyboards (QMK/VIA, ZMK, "DEBOUNCE" boards) use a different
-  feature set and are not claimed.
+  feature set and are not claimed. The non-HE K3 Max RGB (QMK/VIA, protocol 12)
+  is documented separately in [keychron-k3-max-support.md](keychron-k3-max-support.md).
