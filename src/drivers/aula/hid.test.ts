@@ -339,6 +339,8 @@ test("AulaKeyboardHidClient reads full HERO 68 XS status and recovers from a dro
   assert.equal(status.profileCount, 3);
   assert.equal(status.aula?.modelId, "120000000010");
   assert.equal(status.aula?.battery?.percent, 43);
+  assert.equal(status.batteryPercent, 43);
+  assert.equal(status.batteryState, "Discharging");
   assert.equal(status.aula?.pollingRateHz, 1000);
   assert.equal(status.aula?.macroCapacityBytes, 4096);
   assert.equal(status.aula?.minRtUm, 5);

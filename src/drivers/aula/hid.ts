@@ -264,6 +264,10 @@ export class AulaKeyboardHidClient {
         aula: state,
         pollingRateHz,
         supportedPollingRates: [...AULA_POLLING_RATES],
+        ...(battery ? {
+          batteryPercent: battery.percent,
+          batteryState: battery.full ? "Full" : battery.charging ? "Charging" : "Discharging",
+        } as const : {}),
         brightness: state.mainLighting
           ? { value: state.mainLighting.brightness, min: 0, max: AULA_MAIN_LIGHTING_MAX_BRIGHTNESS }
           : null,

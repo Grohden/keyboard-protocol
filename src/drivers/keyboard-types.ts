@@ -248,6 +248,8 @@ export interface KeyboardStatus {
   profileNames: readonly (string | null)[];
   pollingRateHz?: number | null;
   supportedPollingRates?: readonly number[];
+  batteryPercent?: number | null;
+  batteryState?: "Charging" | "Discharging" | "Full" | "Unknown";
   brightness?: KeyboardBrightness | null;
   lightingEffects?: readonly KeyboardLightingEffect[];
   lightingEffect?: string | null;
