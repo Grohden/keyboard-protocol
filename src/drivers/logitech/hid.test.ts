@@ -52,6 +52,8 @@ class FakeLogitechKeyboard {
   rgbPower = 1;
   rgbEffectIds = [0, 1];
   perKeyMask = 0b00001110;
+  perKeyZones: number[] | null = null;
+  invalidZones = new Set<number>();
   writes: { reportId: number; featureIndex: number; functionId: number; params: number[] }[] = [];
   private listeners = new Set<(event: HIDInputReportEvent) => void>();
 
@@ -223,9 +225,29 @@ class FakeLogitechKeyboard {
     if (featureIndex === 6) {
       if (functionId === 0) {
         const page = params[1] ?? 0;
-        return response(6, 0, [0, 0, page === 0 ? this.perKeyMask : 0, ...new Array(11).fill(0)], this.deviceIndex);
+        const bits = new Array(14).fill(0);
+        if (page === 0) {
+          if (this.perKeyZones) {
+            for (const zone of this.perKeyZones) bits[zone >> 3] |= 1 << (zone & 7);
+          } else {
+            bits[0] = this.perKeyMask;
+          }
+        }
+        return response(6, 0, [0, 0, ...bits], this.deviceIndex);
       }
-      if (functionId === 6) return response(6, 6, [...params], this.deviceIndex);
+      if (functionId === 6) {
+        const zones = params.slice(3).filter((zone) => zone !== 0);
+        if (zones.some((zone) => this.invalidZones.has(zone))) {
+          const data = new Uint8Array(19);
+          data[0] = this.deviceIndex;
+          data[1] = 0xff;
+          data[2] = 6;
+          data[3] = (6 << 4) | LOGITECH_SOFTWARE_ID;
+          data[4] = 0x02;
+          return new DataView(data.buffer);
+        }
+        return response(6, 6, [...params], this.deviceIndex);
+      }
       // fn 1 only acknowledges the setter: no zone echo in the reply.
       if (functionId === 1) return response(6, 1, [], this.deviceIndex);
       if (functionId === 7) return response(6, 7, [], this.deviceIndex);
@@ -482,6 +504,33 @@ test("0x8071 applies a static effect to every cluster that advertises it", async
   await client.setRgbEffect("Static", { red: 1, green: 2, blue: 3 }, 1000);
   const write = device.writes.find((entry) => entry.featureIndex === 8 && entry.functionId === 1);
   assert.deepEqual(write?.params.slice(0, 6), [0, 1, 1, 2, 3, 2]);
+  await client.close();
+});
+
+test("0x8071 starts Breathe with the form byte and requested period", async () => {
+  const device = new FakeLogitechKeyboard();
+  device.rgbEffectIds = [0, 1, 0x0a];
+  const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
+  await client.setRgbEffect("Breathing single", { red: 1, green: 2, blue: 3 }, 5000);
+  const write = device.writes.find((entry) => entry.featureIndex === 8 && entry.functionId === 1);
+  // [cluster, effectOrdinal, r, g, b, period_hi, period_lo, form, intensity, ...]
+  assert.deepEqual(write?.params.slice(0, 9), [0, 2, 1, 2, 3, 0x13, 0x88, 1, 100]);
+  await client.close();
+});
+
+test("solid colour stops at zone ids the firmware rejects", async () => {
+  const device = new FakeLogitechKeyboard();
+  device.perKeyZones = Array.from({ length: 20 }, (_, index) => index + 1);
+  device.invalidZones = new Set([18, 19, 20]);
+  const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
+  const lighting = await client.setSolidColor(10, 20, 30);
+  assert.equal(lighting.zones.length, 20);
+  const chunks = device.writes
+    .filter((write) => write.featureIndex === 6 && write.functionId === 6)
+    .map((write) => write.params.slice(3).filter((zone) => zone !== 0));
+  assert.deepEqual(chunks[0], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.deepEqual(chunks[chunks.length - 1], [14, 15, 16, 17]);
+  assert.ok(device.writes.some((write) => write.featureIndex === 6 && write.functionId === 7));
   await client.close();
 });
 

@@ -116,6 +116,8 @@ function rgbEffectParameters(id: number, color: LogitechRgbColor, period: number
   if (id === 0x0a) {
     values[3] = period >> 8;
     values[4] = period & 255;
+    // Form 1 selects single-colour breathing; 0 leaves the effect idle.
+    values[5] = 1;
     values[6] = intensity;
   }
   if (id === 3) {
@@ -1442,17 +1444,50 @@ export class LogitechKeyboardHidClient {
       const zones = lighting?.zones.filter(zone => zone > 0 && zone < 255);
       if (!lighting || !zones?.length) throw new Error("The Logitech keyboard reported no addressable lighting zones.");
       const repeat = await this.preparePerKeyLighting(index, lighting);
-      for (let frame = 0; frame < (repeat && !persist ? 2 : 1); frame++) {
-        for (let offset = 0; offset < zones.length; offset += 13) {
-          const chunk = zones.slice(offset, offset + 13);
-          const response = await this.requestMode(index, 6, [...rgb, ...chunk], true);
-          if ((response[3] ?? -1) !== chunk[0]) throw new Error("The Logitech keyboard did not acknowledge the per-key colour frame.");
-        }
-        await this.requestMode(index, 7, [persist ? 1 : 0, 0, 0, 0, 0, 0], true);
-      }
-      if (this.rgbHost) this.rgbHost.keyColors = new Map(zones.map(zone => [zone, color]));
+      const painted = await this.writeSolidColorFrames(index, rgb, zones, persist ? 1 : 0, repeat && !persist);
+      if (this.rgbHost) this.rgbHost.keyColors = new Map(painted.map(zone => [zone, color]));
       return lighting;
     });
+  }
+
+  /**
+   * Stage one colour across the present zones and commit, dropping trailing
+   * zone ids the firmware rejects. The G915 advertises page-1 ids (112+) that
+   * fn 6 answers with "invalid argument"; only the accepted prefix is painted.
+   * Returns the zone ids that were actually written.
+   */
+  private async writeSolidColorFrames(index: number, rgb: readonly number[], zones: readonly number[], persistence: number, repeat: boolean): Promise<number[]> {
+    const painted: number[] = [];
+    let remaining = zones;
+    while (remaining.length) {
+      let chunk = remaining.slice(0, 13);
+      let accepted = false;
+      while (chunk.length) {
+        try {
+          const response = await this.requestMode(index, 6, [...rgb, ...chunk], true);
+          if ((response[3] ?? -1) !== chunk[0]) throw new Error("The Logitech keyboard did not acknowledge the per-key colour frame.");
+          accepted = true;
+          break;
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (chunk.length === 1 || !message.includes("invalid argument")) throw error;
+          chunk = chunk.slice(0, -1);
+        }
+      }
+      if (!accepted) throw new Error("The Logitech keyboard did not acknowledge the per-key colour frame.");
+      painted.push(...chunk);
+      remaining = remaining.slice(chunk.length);
+      // Sorted zone ids: everything above the last accepted id is unaddressable.
+      if (chunk.length < 13) break;
+    }
+    for (let frame = 0; frame < (repeat ? 2 : 1); frame++) {
+      for (let offset = 0; offset < painted.length; offset += 13) {
+        const chunk = painted.slice(offset, offset + 13);
+        await this.requestMode(index, 6, [...rgb, ...chunk], true);
+      }
+      await this.requestMode(index, 7, [persistence, 0, 0, 0, 0, 0], true);
+    }
+    return painted;
   }
 
   private async preparePerKeyLighting(index: number, lighting: LogitechLightingState): Promise<boolean> {
