@@ -54,6 +54,7 @@ class FakeLogitechKeyboard {
   perKeyMask = 0b00001110;
   perKeyZones: number[] | null = null;
   invalidZones = new Set<number>();
+  zoneEcho: number | null = null;
   writes: { reportId: number; featureIndex: number; functionId: number; params: number[] }[] = [];
   private listeners = new Set<(event: HIDInputReportEvent) => void>();
 
@@ -246,7 +247,9 @@ class FakeLogitechKeyboard {
           data[4] = 0x02;
           return new DataView(data.buffer);
         }
-        return response(6, 6, [...params], this.deviceIndex);
+        const echoed = [...params];
+        if (this.zoneEcho !== null) echoed[3] = this.zoneEcho;
+        return response(6, 6, echoed, this.deviceIndex);
       }
       // fn 1 only acknowledges the setter: no zone echo in the reply.
       if (functionId === 1) return response(6, 1, [], this.deviceIndex);
@@ -504,6 +507,30 @@ test("0x8071 applies a static effect to every cluster that advertises it", async
   await client.setRgbEffect("Static", { red: 1, green: 2, blue: 3 }, 1000);
   const write = device.writes.find((entry) => entry.featureIndex === 8 && entry.functionId === 1);
   assert.deepEqual(write?.params.slice(0, 6), [0, 1, 1, 2, 3, 2]);
+  await client.close();
+});
+
+test("a later chunk with no accepted ids still commits the accepted prefix", async () => {
+  const device = new FakeLogitechKeyboard();
+  device.perKeyZones = Array.from({ length: 26 }, (_, index) => index + 1);
+  device.invalidZones = new Set(Array.from({ length: 13 }, (_, index) => index + 14));
+  const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
+  const lighting = await client.setSolidColor(1, 2, 3);
+  assert.equal(lighting.zones.length, 26);
+  const chunks = device.writes
+    .filter((write) => write.featureIndex === 6 && write.functionId === 6)
+    .map((write) => write.params.slice(3).filter((zone) => zone !== 0));
+  assert.deepEqual(chunks[0], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.ok(device.writes.some((write) => write.featureIndex === 6 && write.functionId === 7));
+  await client.close();
+});
+
+test("solid colour rejects a frame whose zone echo does not match", async () => {
+  const device = new FakeLogitechKeyboard();
+  device.zoneEcho = 99;
+  const client = new LogitechKeyboardHidClient(device as unknown as HIDDevice);
+  await assert.rejects(client.setSolidColor(1, 2, 3), /did not acknowledge/);
+  assert.equal(device.writes.filter((write) => write.featureIndex === 6 && write.functionId === 7).length, 0);
   await client.close();
 });
 

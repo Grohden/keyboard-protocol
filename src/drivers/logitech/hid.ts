@@ -1456,6 +1456,13 @@ export class LogitechKeyboardHidClient {
    * fn 6 answers with "invalid argument"; only the accepted prefix is painted.
    * Returns the zone ids that were actually written.
    */
+  private async writeZoneChunk(index: number, rgb: readonly number[], chunk: readonly number[]): Promise<void> {
+    const response = await this.requestMode(index, 6, [...rgb, ...chunk], true);
+    // Request matching only checks the frame headers; the echoed first zone
+    // is what proves the firmware accepted this particular chunk.
+    if ((response[3] ?? -1) !== chunk[0]) throw new Error("The Logitech keyboard did not acknowledge the per-key colour frame.");
+  }
+
   private async writeSolidColorFrames(index: number, rgb: readonly number[], zones: readonly number[], persistence: number, repeat: boolean): Promise<number[]> {
     const painted: number[] = [];
     let remaining = zones;
@@ -1464,17 +1471,22 @@ export class LogitechKeyboardHidClient {
       let accepted = false;
       while (chunk.length) {
         try {
-          const response = await this.requestMode(index, 6, [...rgb, ...chunk], true);
-          if ((response[3] ?? -1) !== chunk[0]) throw new Error("The Logitech keyboard did not acknowledge the per-key colour frame.");
+          await this.writeZoneChunk(index, rgb, chunk);
           accepted = true;
           break;
         } catch (error) {
           const message = error instanceof Error ? error.message : "";
-          if (chunk.length === 1 || !message.includes("invalid argument")) throw error;
+          if (!message.includes("invalid argument")) throw error;
+          if (chunk.length === 1) break;
           chunk = chunk.slice(0, -1);
         }
       }
-      if (!accepted) throw new Error("The Logitech keyboard did not acknowledge the per-key colour frame.");
+      if (!accepted) {
+        // Nothing in this chunk is addressable. Commit an already accepted
+        // prefix; a zone list with no accepted ids at all is a real failure.
+        if (!painted.length) throw new Error("The Logitech keyboard did not acknowledge the per-key colour frame.");
+        break;
+      }
       painted.push(...chunk);
       remaining = remaining.slice(chunk.length);
       // Sorted zone ids: everything above the last accepted id is unaddressable.
@@ -1482,8 +1494,7 @@ export class LogitechKeyboardHidClient {
     }
     for (let frame = 0; frame < (repeat ? 2 : 1); frame++) {
       for (let offset = 0; offset < painted.length; offset += 13) {
-        const chunk = painted.slice(offset, offset + 13);
-        await this.requestMode(index, 6, [...rgb, ...chunk], true);
+        await this.writeZoneChunk(index, rgb, painted.slice(offset, offset + 13));
       }
       await this.requestMode(index, 7, [persistence, 0, 0, 0, 0, 0], true);
     }
